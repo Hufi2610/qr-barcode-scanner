@@ -71,9 +71,18 @@ async function openScanner(inputId) {
   audio.resume();
   cam.classList.add('on');
   try {
-    const s = await navigator.mediaDevices.getUserMedia({
+    let s = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
     });
+    // Máy nhiều camera: chuyển sang camera chính (camera sau số 0), tránh ống 0.5x
+    const main = (await navigator.mediaDevices.enumerateDevices())
+      .find(d => d.kind === 'videoinput' && /camera2? 0, facing back/i.test(d.label));
+    if (main && s.getVideoTracks()[0].getSettings().deviceId !== main.deviceId) {
+      s.getTracks().forEach(t => t.stop());
+      s = await navigator.mediaDevices.getUserMedia({
+        video: { deviceId: { exact: main.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+      });
+    }
     if (mine !== session) return s.getTracks().forEach(t => t.stop());
     stream = s;
     video.srcObject = s;
@@ -82,6 +91,10 @@ async function openScanner(inputId) {
     const caps = track.getCapabilities ? track.getCapabilities() : {};
     if (caps.focusMode && caps.focusMode.includes('continuous'))
       track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+    if (caps.zoom) {
+      const zoom = Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1));
+      track.applyConstraints({ advanced: [{ zoom }] }).catch(() => {});
+    }
     $('torch').hidden = !caps.torch;
     loop(await detectorReady, mine);
   } catch (e) {
